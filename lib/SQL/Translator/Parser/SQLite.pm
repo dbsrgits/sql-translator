@@ -166,7 +166,12 @@ our $GRAMMAR = <<'END_OF_GRAMMAR';
 # won't cause the failure needed to know that the parse, as a whole,
 # failed. -ky
 #
-startrule : statement(s) eofile {
+startrule : <skip: qr{(?xs:
+                (?: \s+                     # whitespace
+                |   /[*](?:(?![*]/).)* [*]/ # C-style comment
+                |   (?:--|\#) [^\n]* \n?    # EOL comment
+                )
+            )*}> statement(s) eofile {
     $return      = {
         tables   => \%tables,
         views    => \@views,
@@ -195,15 +200,14 @@ view_drop: VIEW if_exists(?) view_name
 
 trg_drop: TRIGGER if_exists(?) trigger_name
 
-comment : /^\s*(?:#|-{2}).*\n/
+comment : <skip: qr/\s*/> /^(?:--|#)/ /(.*?)\n/
     {
-        my $comment =  $item[1];
-        $comment    =~ s/^\s*(#|-{2})\s*//;
+        my $comment =  $item[3];
         $comment    =~ s/\s*$//;
         $return     = $comment;
     }
 
-comment : /\/\*/ /[^\*]+/ /\*\//
+comment : <skip: qr/\s*/> /\/\*/ /[^\*]+/ /\*\//
     {
         my $comment = $item[2];
         $comment    =~ s/^\s*|\s*$//g;

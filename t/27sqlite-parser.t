@@ -10,7 +10,7 @@ use SQL::Translator;
 use SQL::Translator::Schema::Constants;
 
 BEGIN {
-  maybe_plan(26, 'SQL::Translator::Parser::SQLite');
+  maybe_plan(30, 'SQL::Translator::Parser::SQLite');
 }
 SQL::Translator::Parser::SQLite->import('parse');
 
@@ -20,7 +20,7 @@ my $file = "$Bin/data/sqlite/create.sql";
   local $/;
   open my $fh, "<$file" or die "Can't read file '$file': $!\n";
   my $data = <$fh>;
-  my $t    = SQL::Translator->new;
+  my $t    = SQL::Translator->new();
   parse($t, $data);
 
   my $schema = $t->schema;
@@ -91,4 +91,26 @@ $file = "$Bin/data/sqlite/named.sql";
   is($c3->on_update, 'NO ACTION', 'On update no action');
   is($c3->on_delete, '',          'On delete not defined');
 
+}
+
+$file = "$Bin/data/sqlite/comments.sql";
+{
+  local $/;
+  open my $fh, "<$file" or die "Can't read file '$file': $!\n";
+  my $data = <$fh>;
+  my $t    = SQL::Translator->new;
+  parse($t, $data);
+
+  my $schema = $t->schema;
+
+  my @tables = $schema->get_tables;
+  is(scalar @tables, 2, 'Parsed two tables');
+
+  my $t1 = $tables[0];
+
+  my @fields = $t1->get_fields;
+  is(scalar @fields, 6, 'Six fields in "person" table');
+  my $fld1 = shift @fields;
+  is($fld1->name,              'person_id', 'First field is "person_id"');
+  is($fld1->is_auto_increment, 1,           'Is an autoincrement field');
 }
