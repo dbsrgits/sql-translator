@@ -650,6 +650,7 @@ sub create_field {
   }
 
   # Default?
+  my $default_start = length $field_def;
   __PACKAGE__->_apply_default_value(
     $field,
     \$field_def,
@@ -657,6 +658,17 @@ sub create_field {
       'NULL' => \'NULL',
     ],
   );
+
+  # As of MySQL 8.0.13 a BLOB/TEXT/GEOMETRY/JSON column can only have a
+  # default written as an expression, even for a literal: DEFAULT ('abc')
+  my $default = $field->default_value;
+  if ( $mysql_version >= 8.000013
+    && defined $default
+    && !ref $default
+    && lc $default ne 'null'
+    && $data_type =~ /^(?:(?:tiny|medium|long)?(?:blob|text)|geometry|json)$/i) {
+    substr($field_def, $default_start) =~ s/^ DEFAULT (.*)$/ DEFAULT ($1)/s;
+  }
 
   if (my $comments = $field->comments) {
     $comments = __PACKAGE__->_quote_string($comments);

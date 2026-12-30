@@ -19,7 +19,7 @@ use FindBin qw/$Bin/;
 #=============================================================================
 
 BEGIN {
-  maybe_plan(79, 'YAML', 'SQL::Translator::Producer::MySQL', 'Test::Differences',);
+  maybe_plan(96, 'YAML', 'SQL::Translator::Producer::MySQL', 'Test::Differences',);
 }
 use Test::Differences;
 use SQL::Translator;
@@ -886,4 +886,73 @@ EOV
         . "  FOR EACH ROW BEGIN baz(); END";
     is($def, $expected, 'trigger created');
   }
+}
+
+# BLOB/TEXT/GEOMETRY/JSON defaults must be expressions as of MySQL 8.0.13
+{
+  my $table = SQL::Translator::Schema::Table->new(name => 'mytable');
+  my $field = sub {
+    my ($type, $default) = @_;
+    return SQL::Translator::Schema::Field->new(
+      name          => 'myfield',
+      table         => $table,
+      data_type     => $type,
+      default_value => $default,
+      is_nullable   => 0,
+    );
+  };
+  my $create = sub { SQL::Translator::Producer::MySQL::create_field(@_) };
+
+  for my $type (qw/tinytext text mediumtext longtext tinyblob blob mediumblob longblob json geometry/) {
+    is(
+      $create->($field->($type, ''), { mysql_version => 8.000013 }),
+      "myfield $type NOT NULL DEFAULT ('')",
+      "$type literal default is written as an expression for MySQL 8.0.13",
+    );
+  }
+
+  is(
+    $create->($field->('text', "O'Brien"), { mysql_version => 8.004007 }),
+    q{myfield text NOT NULL DEFAULT ('O''Brien')},
+    'quoted literal default is wrapped for MySQL 8.4.7',
+  );
+  is(
+    $create->($field->('text', 'NULL'), { mysql_version => 8.004007 }),
+    'myfield text NOT NULL DEFAULT NULL',
+    'NULL default is not wrapped',
+  );
+  is(
+    $create->($field->('text', \"('x')"), { mysql_version => 8.004007 }),
+    "myfield text NOT NULL DEFAULT ('x')",
+    'scalar ref default is left as given',
+  );
+  is(
+    $create->($field->('text', ''), { mysql_version => 8.000012 }),
+    "myfield text NOT NULL DEFAULT ''",
+    'default is not wrapped before MySQL 8.0.13',
+  );
+  is(
+    $create->($field->('text', '')),
+    "myfield text NOT NULL DEFAULT ''",
+    'default is not wrapped when no version is specified',
+  );
+  is(
+    $create->($field->('varchar', 'a'), { mysql_version => 8.004007 }),
+    "myfield varchar NOT NULL DEFAULT 'a'",
+    'default of a non-BLOB/TEXT type is not wrapped',
+  );
+
+  my $translator = SQL::Translator->new(producer_args => { mysql_version => '8.4.7' });
+  my $tbl        = $translator->schema->add_table(name => 'wing_default_repro');
+  $tbl->add_field(
+    name          => 'description',
+    data_type     => 'mediumtext',
+    is_nullable   => 0,
+    default_value => '',
+  );
+  like(
+    SQL::Translator::Producer::MySQL::produce($translator),
+    qr/^\s*`description` mediumtext NOT NULL DEFAULT \(''\),?$/m,
+    'produce() honours mysql_version for a mediumtext default',
+  );
 }
